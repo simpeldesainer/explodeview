@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>3D Viewer – WALL PANEL</title>
+  <title>3D Viewer – wallpanel.glb</title>
   <style>
     body { margin: 0; overflow: hidden; background: #e8e8e8; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     #ui {
@@ -37,7 +37,7 @@
   </script>
 </head>
 <body>
-  <div id="status">Loading 3D model...</div>
+  <div id="status">Loading wallpanel.glb...</div>
 
   <div id="ui">
     <button id="explodeBtn">Explode</button>
@@ -48,14 +48,11 @@
     import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-    // Will try these filenames in order (handles GitHub Pages case-sensitivity)
     const FILE_CANDIDATES = [
+      'wallpanel.glb',
       'WALL PANEL.GLB',
       'WALL PANEL.glb',
-      'Wall Panel.glb',
-      'wall panel.glb',
-      'WALL_PANEL.glb',
-      'WALL_PANEL.GLB'
+      'wall panel.glb'
     ];
 
     const EXPLODE_DISTANCE = 0.08; // 0.08 m = 8 cm
@@ -85,7 +82,7 @@
 
     let explodeItems = [];
     let isExploded = false;
-    let currentExplode = 0; // animated value 0 -> 1
+    let currentExplode = 0;
     let targetExplode = 0;
 
     function createClip(color = 0xbfc4c9) {
@@ -151,7 +148,6 @@
 
     explodeBtn.addEventListener('click', toggleExplode);
 
-    // Also allow a quick click on the 3D canvas (ignoring camera drags)
     let pointerDownPos = { x: 0, y: 0 };
     renderer.domElement.addEventListener('pointerdown', (e) => {
       pointerDownPos = { x: e.clientX, y: e.clientY };
@@ -164,41 +160,41 @@
       }
     });
 
-    async function autoLoadModel() {
-      for (const name of FILE_CANDIDATES) {
-        const url = './' + encodeURIComponent(name);
-        try {
-          const res = await fetch(url, { method: 'HEAD' });
-          if (res.ok) {
-            loader.load(
-              url,
-              (gltf) => {
-                const model = gltf.scene;
-                scene.add(model);
-                addClipsToModel(model);
-                setupExplode(model);
+    function loadDirect(name) {
+      const url = `./${encodeURIComponent(name)}?v=${Date.now()}`;
+      loader.load(
+        url,
+        (gltf) => {
+          const model = gltf.scene;
+          scene.add(model);
+          addClipsToModel(model);
+          setupExplode(model);
 
-                const box = new THREE.Box3().setFromObject(model);
-                controls.target.copy(box.getCenter(new THREE.Vector3()));
-                controls.update();
+          const box = new THREE.Box3().setFromObject(model);
+          const center = box.getCenter(new THREE.Vector3());
+          const size = box.getSize(new THREE.Vector3());
+          const maxDim = Math.max(size.x, size.y, size.z) || 1;
 
-                statusEl.textContent = `Loaded: ${name}`;
-                setTimeout(() => statusEl.classList.add('hidden'), 1500);
-              },
-              undefined,
-              (err) => {
-                console.error('GLTF parse error:', err);
-                statusEl.textContent = `Failed to load ${name}`;
-              }
-            );
-            return;
+          controls.target.copy(center);
+          camera.position.copy(center).add(new THREE.Vector3(maxDim * 1.2, maxDim * 0.8, maxDim * 1.6));
+          controls.update();
+
+          statusEl.textContent = `Loaded: ${name}`;
+          setTimeout(() => statusEl.classList.add('hidden'), 1500);
+        },
+        undefined,
+        () => {
+          const nextIndex = FILE_CANDIDATES.indexOf(name) + 1;
+          if (nextIndex < FILE_CANDIDATES.length) {
+            loadDirect(FILE_CANDIDATES[nextIndex]);
+          } else {
+            statusEl.textContent = 'Could not find wallpanel.glb in this folder.';
           }
-        } catch (_) {}
-      }
-      statusEl.textContent = 'Could not find WALL PANEL.GLB in this GitHub folder.';
+        }
+      );
     }
 
-    autoLoadModel();
+    loadDirect(FILE_CANDIDATES[0]);
 
     window.addEventListener('resize', () => {
       camera.aspect = window.innerWidth / window.innerHeight;
@@ -209,7 +205,6 @@
     function animate() {
       requestAnimationFrame(animate);
 
-      // Smoothly animate explode / assemble on click
       if (Math.abs(currentExplode - targetExplode) > 0.001) {
         currentExplode += (targetExplode - currentExplode) * 0.1;
         explodeItems.forEach((item) => {
