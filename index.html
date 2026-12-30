@@ -2,293 +2,155 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>3D Product Viewer Embed</title>
+  <title>3D Viewer – Modular Panel with Clips</title>
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body {
-      width: 100%;
-      height: 100%;
-      overflow: hidden;
-      background: #f5f6f8;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    body { margin: 0; overflow: hidden; background: #e8e8e8; font-family: sans-serif; }
+    #ui {
+      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+      background: rgba(255,255,255,0.92); padding: 10px 18px; border-radius: 10px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.12); display: flex; align-items: center; gap: 12px;
     }
-    #viewer {
-      position: relative;
-      width: 100%;
-      height: 100%;
-    }
-    canvas { display: block; width: 100%; height: 100%; }
-
-    /* One-click animated explode button */
-    #explode-btn {
-      position: absolute;
-      bottom: 20px;
-      left: 50%;
-      transform: translateX(-50%);
-      padding: 12px 24px;
-      font-size: 14px;
-      font-weight: 600;
-      border: none;
-      border-radius: 999px;
-      background: #111827;
-      color: #ffffff;
-      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.18);
-      cursor: pointer;
-      transition: transform 0.15s ease, background 0.2s ease, opacity 0.2s ease;
-      z-index: 10;
-      white-space: nowrap;
-    }
-    #explode-btn:hover:not(:disabled) {
-      background: #2563eb;
-      transform: translateX(-50%) translateY(-2px);
-    }
-    #explode-btn.exploded {
-      background: #dc2626;
-    }
-    #explode-btn.exploded:hover:not(:disabled) {
-      background: #b91c1c;
-    }
-    #explode-btn:disabled {
-      opacity: 0.4;
-      cursor: not-allowed;
-    }
-
-    /* Subtle hint in top corner */
-    #hint {
-      position: absolute;
-      top: 14px;
-      left: 14px;
-      font-size: 12px;
-      color: #4b5563;
-      background: rgba(255, 255, 255, 0.8);
-      backdrop-filter: blur(6px);
-      padding: 6px 10px;
-      border-radius: 8px;
-      pointer-events: none;
-    }
-
-    /* Loading state */
-    #loader {
-      position: absolute;
-      inset: 0;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 14px;
-      color: #4b5563;
-      background: #f5f6f8;
-      z-index: 20;
-      transition: opacity 0.3s ease;
-    }
-    #loader.hidden {
-      opacity: 0;
-      pointer-events: none;
-    }
+    input[type="range"] { width: 200px; cursor: pointer; }
   </style>
-</head>
-<body>
-  <div id="viewer">
-    <div id="loader">Loading 3D model…</div>
-    <div id="hint">Drag to rotate • Scroll to zoom</div>
-    <button id="explode-btn" disabled>View Internal Assembly</button>
-  </div>
-
   <script type="importmap">
     {
       "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.165.0/build/three.module.js",
-        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.165.0/examples/jsm/"
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
       }
     }
   </script>
+</head>
+<body>
+  <div id="ui">
+    <label for="explode"><strong>Explode (0–10 cm):</strong></label>
+    <input type="range" id="explode" min="0" max="1" step="0.01" value="0" />
+    <span id="val">0 cm</span>
+  </div>
 
   <script type="module">
     import * as THREE from 'three';
     import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-    // Read ?model= from URL so one embed.html works for all your furniture!
-    const params = new URLSearchParams(window.location.search);
-    const MODEL_URL = params.get('model') || './CARPENTRY_ISLAND COUNTER.glb';
-    const ANIM_DURATION_MS = 1500; // 1.5 seconds
-
-    const container = document.getElementById('viewer');
-    const loaderEl = document.getElementById('loader');
-    const explodeBtn = document.getElementById('explode-btn');
-
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xf5f6f8);
+    scene.background = new THREE.Color(0xe8e8e8);
 
-    const camera = new THREE.PerspectiveCamera(42, container.clientWidth / container.clientHeight, 0.01, 10000);
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.01, 100);
+    camera.position.set(1.2, 0.9, 1.8);
+
     const renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.setSize(container.clientWidth, container.clientHeight);
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
-    container.appendChild(renderer.domElement);
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(window.devicePixelRatio);
+    document.body.appendChild(renderer.domElement);
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
-    controls.dampingFactor = 0.06;
 
-    // Clean studio lighting
-    scene.add(new THREE.HemisphereLight(0xffffff, 0xd1d5db, 1.2));
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.2);
-    keyLight.position.set(10, 15, 10);
-    scene.add(keyLight);
-    const fillLight = new THREE.DirectionalLight(0xffffff, 0.5);
-    fillLight.position.set(-10, 5, -10);
-    scene.add(fillLight);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0xbbbbbb, 1.5));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
+    dirLight.position.set(3, 5, 4);
+    scene.add(dirLight);
 
-    let explodeItems = [];
-    let isExploded = false;
-    let isAnimating = false;
-    let currentProgress = 0;
-    let animStart = 0;
-    let animFrom = 0;
-    let animTo = 0;
+    const explodeItems = [];
+    const EXPLODE_DISTANCE = 0.08; // 0.08 m = 8 cm (adjust between 0.05 and 0.10)
 
-    function easeInOutCubic(t) {
-      return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-    }
+    // Helper: create a simple metal L-bracket / mounting clip
+    function createClip(color = 0xbfc4c9) {
+      const group = new THREE.Group();
+      const mat = new THREE.MeshStandardMaterial({ color, metalness: 0.75, roughness: 0.35 });
 
-    function fitCamera(object) {
-      const box = new THREE.Box3().setFromObject(object);
-      const size = box.getSize(new THREE.Vector3());
-      const center = box.getCenter(new THREE.Vector3());
-      const maxDim = Math.max(size.x, size.y, size.z) || 1;
+      const plate = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.06, 0.004), mat);
+      const tab = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.02, 0.025), mat);
+      tab.position.set(0.01, 0, 0.012);
 
-      const dist = maxDim * 1.9;
-      camera.position.set(center.x + dist * 0.75, center.y + dist * 0.55, center.z + dist * 0.9);
-      camera.near = maxDim / 1000;
-      camera.far = maxDim * 100;
-      camera.updateProjectionMatrix();
-
-      controls.target.copy(center);
-      controls.update();
-    }
-
-    function findAssemblyGroups(root) {
-      let bestParent = null;
-      let maxChildren = 0;
-
-      root.traverse((node) => {
-        if (node.children && node.children.length > maxChildren) {
-          const valid = node.children.filter((c) => {
-            let hasMesh = false;
-            c.traverse((s) => { if (s.isMesh) hasMesh = true; });
-            return hasMesh;
-          });
-          if (valid.length > maxChildren) {
-            maxChildren = valid.length;
-            bestParent = node;
-          }
-        }
-      });
-
-      if (bestParent && maxChildren > 1) {
-        return bestParent.children.filter((c) => {
-          let hasMesh = false;
-          c.traverse((s) => { if (s.isMesh) hasMesh = true; });
-          return hasMesh;
-        });
-      }
-
-      const meshes = [];
-      root.traverse((n) => { if (n.isMesh) meshes.push(n); });
-      return meshes;
+      group.add(plate, tab);
+      return group;
     }
 
     function setupExplode(root) {
-      const globalBox = new THREE.Box3().setFromObject(root);
-      const globalCenter = globalBox.getCenter(new THREE.Vector3());
-      const globalSize = globalBox.getSize(new THREE.Vector3());
-      const maxDim = Math.max(globalSize.x, globalSize.y, globalSize.z) || 1;
+      const box = new THREE.Box3().setFromObject(root);
+      const center = box.getCenter(new THREE.Vector3());
 
-      const groups = findAssemblyGroups(root);
-      explodeItems = groups.map((obj, idx) => {
-        const box = new THREE.Box3().setFromObject(obj);
-        const partCenter = box.getCenter(new THREE.Vector3());
-        const dir = partCenter.clone().sub(globalCenter);
-        if (dir.lengthSq() < 1e-6) {
-          const angle = (idx / Math.max(1, groups.length)) * Math.PI * 2;
-          dir.set(Math.cos(angle), 0.3, Math.sin(angle));
+      root.traverse((child) => {
+        if (child.isMesh && !child.userData.isExplodeTracked) {
+          child.userData.isExplodeTracked = true;
+          const partCenter = new THREE.Box3().setFromObject(child).getCenter(new THREE.Vector3());
+          const dir = partCenter.sub(center);
+          if (dir.lengthSq() < 0.0001) dir.set(0, 1, 0);
+          dir.normalize();
+
+          explodeItems.push({
+            mesh: child,
+            origin: child.position.clone(),
+            dir,
+            spread: EXPLODE_DISTANCE
+          });
         }
-        dir.normalize();
-        return { obj, originPos: obj.position.clone(), dir, spread: maxDim * 0.75 };
-      });
-
-      explodeBtn.disabled = explodeItems.length <= 1;
-    }
-
-    function applyExplode(t) {
-      explodeItems.forEach((item) => {
-        const offset = item.dir.clone().multiplyScalar(t * item.spread);
-        const parent = item.obj.parent;
-        if (parent) {
-          const parentScale = new THREE.Vector3();
-          parent.getWorldScale(parentScale);
-          const invQuat = new THREE.Quaternion();
-          parent.getWorldQuaternion(invQuat).invert();
-          offset.applyQuaternion(invQuat);
-          if (parentScale.x) offset.x /= parentScale.x;
-          if (parentScale.y) offset.y /= parentScale.y;
-          if (parentScale.z) offset.z /= parentScale.z;
-        }
-        item.obj.position.copy(item.originPos).add(offset);
       });
     }
 
-    function toggleExplode() {
-      if (explodeItems.length <= 1) return;
-      isExploded = !isExploded;
-      animFrom = currentProgress;
-      animTo = isExploded ? 1 : 0;
-      animStart = performance.now();
-      isAnimating = true;
+    function addClipsToModel(root) {
+      const box = new THREE.Box3().setFromObject(root);
+      const size = box.getSize(new THREE.Vector3());
+      const center = box.getCenter(new THREE.Vector3());
 
-      explodeBtn.textContent = isExploded ? 'Assemble Product' : 'View Internal Assembly';
-      explodeBtn.classList.toggle('exploded', isExploded);
+      // 4 clip positions along left & right vertical edges (top & bottom)
+      const clipOffsets = [
+        new THREE.Vector3(-size.x / 2,  size.y * 0.32, 0),
+        new THREE.Vector3(-size.x / 2, -size.y * 0.32, 0),
+        new THREE.Vector3( size.x / 2,  size.y * 0.32, 0),
+        new THREE.Vector3( size.x / 2, -size.y * 0.32, 0)
+      ];
+
+      clipOffsets.forEach((offset, i) => {
+        const clip = createClip();
+        clip.name = `MountingClip_${i + 1}`;
+        clip.position.copy(center).add(offset);
+        if (offset.x > 0) clip.rotation.y = Math.PI;
+        root.add(clip);
+      });
     }
 
-    explodeBtn.addEventListener('click', toggleExplode);
-
-    // Load model
-    const gltfLoader = new GLTFLoader();
-    gltfLoader.load(
-      MODEL_URL,
+    const loader = new GLTFLoader();
+    loader.load(
+      'model.glb', // <-- Replace with your .glb file name
       (gltf) => {
-        const root = gltf.scene;
-        scene.add(root);
-        fitCamera(root);
-        setupExplode(root);
-        loaderEl.classList.add('hidden');
+        const model = gltf.scene;
+        scene.add(model);
+        addClipsToModel(model);
+        setupExplode(model);
+
+        const box = new THREE.Box3().setFromObject(model);
+        controls.target.copy(box.getCenter(new THREE.Vector3()));
+        controls.update();
       },
       undefined,
-      () => {
-        loaderEl.textContent = 'Could not load 3D model. Check the file path or host over HTTP/HTTPS.';
-      }
+      (err) => console.error('Error loading GLB:', err)
     );
 
-    window.addEventListener('resize', () => {
-      camera.aspect = container.clientWidth / container.clientHeight;
-      camera.updateProjectionMatrix();
-      renderer.setSize(container.clientWidth, container.clientHeight);
+    const slider = document.getElementById('explode');
+    const valLabel = document.getElementById('val');
+    slider.addEventListener('input', (e) => {
+      const t = parseFloat(e.target.value);
+      valLabel.textContent = `${Math.round(t * EXPLODE_DISTANCE * 100)} cm`;
+      explodeItems.forEach((item) => {
+        item.mesh.position.copy(item.origin).addScaledVector(item.dir, t * item.spread);
+      });
     });
 
-    function animate(now) {
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    function animate() {
       requestAnimationFrame(animate);
-      if (isAnimating) {
-        const rawT = Math.min((now - animStart) / ANIM_DURATION_MS, 1);
-        currentProgress = animFrom + (animTo - animFrom) * easeInOutCubic(rawT);
-        applyExplode(currentProgress);
-        if (rawT >= 1) isAnimating = false;
-      }
       controls.update();
       renderer.render(scene, camera);
     }
-    requestAnimationFrame(animate);
+    animate();
   </script>
 </body>
 </html>
