@@ -55,7 +55,7 @@
       'wall panel.glb'
     ];
 
-    const EXPLODE_DISTANCE = 0.08; // 0.08 m = 8 cm
+    const EXPLODE_DISTANCE = 0.08; // 0.08 m = 8 cm (adjust if your model uses a different scale)
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0xe8e8e8);
@@ -85,57 +85,42 @@
     let currentExplode = 0;
     let targetExplode = 0;
 
-    function createClip(color = 0xbfc4c9) {
-      const group = new THREE.Group();
-      const mat = new THREE.MeshStandardMaterial({ color, metalness: 0.75, roughness: 0.35 });
-      const plate = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.06, 0.004), mat);
-      const tab = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.02, 0.025), mat);
-      tab.position.set(0.01, 0, 0.012);
-      group.add(plate, tab);
-      return group;
-    }
-
-    function addClipsToModel(root) {
-      const box = new THREE.Box3().setFromObject(root);
-      const size = box.getSize(new THREE.Vector3());
-      const center = box.getCenter(new THREE.Vector3());
-
-      const clipOffsets = [
-        new THREE.Vector3(-size.x / 2,  size.y * 0.32, 0),
-        new THREE.Vector3(-size.x / 2, -size.y * 0.32, 0),
-        new THREE.Vector3( size.x / 2,  size.y * 0.32, 0),
-        new THREE.Vector3( size.x / 2, -size.y * 0.32, 0)
-      ];
-
-      clipOffsets.forEach((offset, i) => {
-        const clip = createClip();
-        clip.name = `MountingClip_${i + 1}`;
-        clip.position.copy(center).add(offset);
-        if (offset.x > 0) clip.rotation.y = Math.PI;
-        root.add(clip);
+    function collectExplodeTargets(root) {
+      // Prefer direct child groups/parts if multiple exist; otherwise explode individual meshes
+      const children = root.children.filter((obj) => obj.visible);
+      if (children.length > 1) {
+        return children;
+      }
+      const meshes = [];
+      root.traverse((obj) => {
+        if (obj.isMesh && obj.visible) meshes.push(obj);
       });
+      return meshes;
     }
 
     function setupExplode(root) {
       explodeItems = [];
-      const box = new THREE.Box3().setFromObject(root);
-      const center = box.getCenter(new THREE.Vector3());
+      root.updateMatrixWorld(true);
 
-      root.traverse((child) => {
-        if (child.isMesh && !child.userData.isExplodeTracked) {
-          child.userData.isExplodeTracked = true;
-          const partCenter = new THREE.Box3().setFromObject(child).getCenter(new THREE.Vector3());
-          const dir = partCenter.sub(center);
-          if (dir.lengthSq() < 0.0001) dir.set(0, 1, 0);
-          dir.normalize();
+      const rootBox = new THREE.Box3().setFromObject(root);
+      const rootCenter = rootBox.getCenter(new THREE.Vector3());
+      const targets = collectExplodeTargets(root);
 
-          explodeItems.push({
-            mesh: child,
-            origin: child.position.clone(),
-            dir,
-            spread: EXPLODE_DISTANCE
-          });
-        }
+      targets.forEach((obj) => {
+        const partBox = new THREE.Box3().setFromObject(obj);
+        if (partBox.isEmpty()) return;
+
+        const partCenter = partBox.getCenter(new THREE.Vector3());
+        const dir = partCenter.sub(rootCenter);
+        if (dir.lengthSq() < 1e-6) dir.set(0, 0, 1);
+        dir.normalize();
+
+        explodeItems.push({
+          obj,
+          origin: obj.position.clone(),
+          dir,
+          spread: EXPLODE_DISTANCE
+        });
       });
     }
 
@@ -167,7 +152,6 @@
         (gltf) => {
           const model = gltf.scene;
           scene.add(model);
-          addClipsToModel(model);
           setupExplode(model);
 
           const box = new THREE.Box3().setFromObject(model);
@@ -208,7 +192,7 @@
       if (Math.abs(currentExplode - targetExplode) > 0.001) {
         currentExplode += (targetExplode - currentExplode) * 0.1;
         explodeItems.forEach((item) => {
-          item.mesh.position.copy(item.origin).addScaledVector(item.dir, currentExplode * item.spread);
+          item.obj.position.copy(item.origin).addScaledVector(item.dir, currentExplode * item.spread);
         });
       }
 
