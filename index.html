@@ -2,15 +2,32 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>3D Viewer – Modular Panel with Clips</title>
+  <title>3D Viewer – WALL PANEL.GLB</title>
   <style>
     body { margin: 0; overflow: hidden; background: #e8e8e8; font-family: sans-serif; }
     #ui {
       position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
       background: rgba(255,255,255,0.92); padding: 10px 18px; border-radius: 10px;
       box-shadow: 0 4px 12px rgba(0,0,0,0.12); display: flex; align-items: center; gap: 12px;
+      z-index: 10;
     }
-    input[type="range"] { width: 200px; cursor: pointer; }
+    input[type="range"] { width: 180px; cursor: pointer; }
+    #fileBtn {
+      padding: 6px 12px; border: none; border-radius: 6px;
+      background: #2563eb; color: #fff; cursor: pointer; font-size: 13px;
+    }
+    #fileBtn:hover { background: #1d4ed8; }
+    #status {
+      position: fixed; top: 16px; left: 50%; transform: translateX(-50%);
+      background: rgba(255,255,255,0.9); padding: 6px 14px; border-radius: 8px;
+      font-size: 13px; color: #333; box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+    }
+    #dropOverlay {
+      position: fixed; inset: 0; background: rgba(37, 99, 235, 0.15);
+      border: 4px dashed #2563eb; display: flex; align-items: center; justify-content: center;
+      font-size: 20px; font-weight: bold; color: #1e3a8a; z-index: 20;
+    }
+    #dropOverlay.hidden { display: none; }
   </style>
   <script type="importmap">
     {
@@ -22,7 +39,12 @@
   </script>
 </head>
 <body>
+  <div id="status">Loading <strong>WALL PANEL.GLB</strong>...</div>
+  <div id="dropOverlay" class="hidden">Drop WALL PANEL.GLB here</div>
+
   <div id="ui">
+    <button id="fileBtn">Open .glb</button>
+    <input type="file" id="fileInput" accept=".glb" hidden />
     <label for="explode"><strong>Explode (0–10 cm):</strong></label>
     <input type="range" id="explode" min="0" max="1" step="0.01" value="0" />
     <span id="val">0 cm</span>
@@ -32,6 +54,9 @@
     import * as THREE from 'three';
     import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+    const GLB_FILENAME = 'WALL PANEL.GLB';
+    const EXPLODE_DISTANCE = 0.08; // 0.08 m = 8 cm (adjust between 0.05 and 0.10)
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0xe8e8e8);
@@ -52,23 +77,50 @@
     dirLight.position.set(3, 5, 4);
     scene.add(dirLight);
 
-    const explodeItems = [];
-    const EXPLODE_DISTANCE = 0.08; // 0.08 m = 8 cm (adjust between 0.05 and 0.10)
+    const loader = new GLTFLoader();
+    const statusEl = document.getElementById('status');
+    const dropOverlay = document.getElementById('dropOverlay');
+    const fileInput = document.getElementById('fileInput');
+    const fileBtn = document.getElementById('fileBtn');
+    const slider = document.getElementById('explode');
+    const valLabel = document.getElementById('val');
 
-    // Helper: create a simple metal L-bracket / mounting clip
+    let currentModel = null;
+    let explodeItems = [];
+
     function createClip(color = 0xbfc4c9) {
       const group = new THREE.Group();
       const mat = new THREE.MeshStandardMaterial({ color, metalness: 0.75, roughness: 0.35 });
-
       const plate = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.06, 0.004), mat);
       const tab = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.02, 0.025), mat);
       tab.position.set(0.01, 0, 0.012);
-
       group.add(plate, tab);
       return group;
     }
 
+    function addClipsToModel(root) {
+      const box = new THREE.Box3().setFromObject(root);
+      const size = box.getSize(new THREE.Vector3());
+      const center = box.getCenter(new THREE.Vector3());
+
+      const clipOffsets = [
+        new THREE.Vector3(-size.x / 2,  size.y * 0.32, 0),
+        new THREE.Vector3(-size.x / 2, -size.y * 0.32, 0),
+        new THREE.Vector3( size.x / 2,  size.y * 0.32, 0),
+        new THREE.Vector3( size.x / 2, -size.y * 0.32, 0)
+      ];
+
+      clipOffsets.forEach((offset, i) => {
+        const clip = createClip();
+        clip.name = `MountingClip_${i + 1}`;
+        clip.position.copy(center).add(offset);
+        if (offset.x > 0) clip.rotation.y = Math.PI;
+        root.add(clip);
+      });
+    }
+
     function setupExplode(root) {
+      explodeItems = [];
       const box = new THREE.Box3().setFromObject(root);
       const center = box.getCenter(new THREE.Vector3());
 
@@ -90,47 +142,44 @@
       });
     }
 
-    function addClipsToModel(root) {
-      const box = new THREE.Box3().setFromObject(root);
-      const size = box.getSize(new THREE.Vector3());
-      const center = box.getCenter(new THREE.Vector3());
-
-      // 4 clip positions along left & right vertical edges (top & bottom)
-      const clipOffsets = [
-        new THREE.Vector3(-size.x / 2,  size.y * 0.32, 0),
-        new THREE.Vector3(-size.x / 2, -size.y * 0.32, 0),
-        new THREE.Vector3( size.x / 2,  size.y * 0.32, 0),
-        new THREE.Vector3( size.x / 2, -size.y * 0.32, 0)
-      ];
-
-      clipOffsets.forEach((offset, i) => {
-        const clip = createClip();
-        clip.name = `MountingClip_${i + 1}`;
-        clip.position.copy(center).add(offset);
-        if (offset.x > 0) clip.rotation.y = Math.PI;
-        root.add(clip);
-      });
+    function loadModelFromUrl(url, label = GLB_FILENAME, revokeAfter = false) {
+      statusEl.textContent = `Loading ${label}...`; loader.load( url, (gltf) => { if (currentModel) scene.remove(currentModel); currentModel = gltf.scene; scene.add(currentModel);  addClipsToModel(currentModel); setupExplode(currentModel);  const box = new THREE.Box3().setFromObject(currentModel); controls.target.copy(box.getCenter(new THREE.Vector3())); controls.update();  slider.value = 0; valLabel.textContent = '0 cm'; statusEl.textContent = `Loaded: ${label}`;
+          dropOverlay.classList.add('hidden');
+          if (revokeAfter) URL.revokeObjectURL(url);
+        },
+        undefined,
+        (err) => {
+          console.error('Error loading GLB:', err);
+          statusEl.textContent = `Could not auto-load "${label}". Click "Open .glb" or drag & drop it here.`;
+        }
+      );
     }
 
-    const loader = new GLTFLoader();
-    loader.load(
-      'model.glb', // <-- Replace with your .glb file name
-      (gltf) => {
-        const model = gltf.scene;
-        scene.add(model);
-        addClipsToModel(model);
-        setupExplode(model);
+    // Automatically load "WALL PANEL.GLB" from the same folder
+    loadModelFromUrl(encodeURIComponent(GLB_FILENAME), GLB_FILENAME);
 
-        const box = new THREE.Box3().setFromObject(model);
-        controls.target.copy(box.getCenter(new THREE.Vector3()));
-        controls.update();
-      },
-      undefined,
-      (err) => console.error('Error loading GLB:', err)
-    );
+    function handleFile(file) {
+      if (!file || !file.name.toLowerCase().endsWith('.glb')) return;
+      const objectUrl = URL.createObjectURL(file);
+      loadModelFromUrl(objectUrl, file.name, true);
+    }
 
-    const slider = document.getElementById('explode');
-    const valLabel = document.getElementById('val');
+    fileBtn.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', (e) => handleFile(e.target.files[0]));
+
+    window.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropOverlay.classList.remove('hidden');
+    });
+    window.addEventListener('dragleave', (e) => {
+      if (e.relatedTarget === null) dropOverlay.classList.add('hidden');
+    });
+    window.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropOverlay.classList.add('hidden');
+      handleFile(e.dataTransfer.files[0]);
+    });
+
     slider.addEventListener('input', (e) => {
       const t = parseFloat(e.target.value);
       valLabel.textContent = `${Math.round(t * EXPLODE_DISTANCE * 100)} cm`;
