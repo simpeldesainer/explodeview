@@ -2,32 +2,30 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>3D Viewer – WALL PANEL.GLB</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D Viewer – WALL PANEL</title>
   <style>
-    body { margin: 0; overflow: hidden; background: #e8e8e8; font-family: sans-serif; }
+    body { margin: 0; overflow: hidden; background: #e8e8e8; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     #ui {
-      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
-      background: rgba(255,255,255,0.92); padding: 10px 18px; border-radius: 10px;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.12); display: flex; align-items: center; gap: 12px;
-      z-index: 10;
+      position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+      display: flex; align-items: center; gap: 10px; z-index: 10;
     }
-    input[type="range"] { width: 180px; cursor: pointer; }
-    #fileBtn {
-      padding: 6px 12px; border: none; border-radius: 6px;
-      background: #2563eb; color: #fff; cursor: pointer; font-size: 13px;
+    #explodeBtn {
+      padding: 12px 28px; border: none; border-radius: 999px;
+      background: #111827; color: #ffffff; font-size: 15px; font-weight: 600;
+      cursor: pointer; box-shadow: 0 6px 18px rgba(0,0,0,0.18);
+      transition: transform 0.15s ease, background 0.2s ease;
     }
-    #fileBtn:hover { background: #1d4ed8; }
+    #explodeBtn:hover { background: #1f2937; transform: translateY(-1px); }
+    #explodeBtn:active { transform: translateY(0); }
+    #explodeBtn.exploded { background: #2563eb; }
     #status {
       position: fixed; top: 16px; left: 50%; transform: translateX(-50%);
-      background: rgba(255,255,255,0.9); padding: 6px 14px; border-radius: 8px;
-      font-size: 13px; color: #333; box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+      background: rgba(255,255,255,0.92); padding: 6px 16px; border-radius: 999px;
+      font-size: 13px; color: #374151; box-shadow: 0 2px 10px rgba(0,0,0,0.08);
+      transition: opacity 0.4s ease;
     }
-    #dropOverlay {
-      position: fixed; inset: 0; background: rgba(37, 99, 235, 0.15);
-      border: 4px dashed #2563eb; display: flex; align-items: center; justify-content: center;
-      font-size: 20px; font-weight: bold; color: #1e3a8a; z-index: 20;
-    }
-    #dropOverlay.hidden { display: none; }
+    #status.hidden { opacity: 0; pointer-events: none; }
   </style>
   <script type="importmap">
     {
@@ -39,15 +37,10 @@
   </script>
 </head>
 <body>
-  <div id="status">Loading <strong>WALL PANEL.GLB</strong>...</div>
-  <div id="dropOverlay" class="hidden">Drop WALL PANEL.GLB here</div>
+  <div id="status">Loading 3D model...</div>
 
   <div id="ui">
-    <button id="fileBtn">Open .glb</button>
-    <input type="file" id="fileInput" accept=".glb" hidden />
-    <label for="explode"><strong>Explode (0–10 cm):</strong></label>
-    <input type="range" id="explode" min="0" max="1" step="0.01" value="0" />
-    <span id="val">0 cm</span>
+    <button id="explodeBtn">Explode</button>
   </div>
 
   <script type="module">
@@ -55,8 +48,17 @@
     import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-    const GLB_FILENAME = 'WALL PANEL.GLB';
-    const EXPLODE_DISTANCE = 0.08; // 0.08 m = 8 cm (adjust between 0.05 and 0.10)
+    // Will try these filenames in order (handles GitHub Pages case-sensitivity)
+    const FILE_CANDIDATES = [
+      'WALL PANEL.GLB',
+      'WALL PANEL.glb',
+      'Wall Panel.glb',
+      'wall panel.glb',
+      'WALL_PANEL.glb',
+      'WALL_PANEL.GLB'
+    ];
+
+    const EXPLODE_DISTANCE = 0.08; // 0.08 m = 8 cm
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0xe8e8e8);
@@ -79,14 +81,12 @@
 
     const loader = new GLTFLoader();
     const statusEl = document.getElementById('status');
-    const dropOverlay = document.getElementById('dropOverlay');
-    const fileInput = document.getElementById('fileInput');
-    const fileBtn = document.getElementById('fileBtn');
-    const slider = document.getElementById('explode');
-    const valLabel = document.getElementById('val');
+    const explodeBtn = document.getElementById('explodeBtn');
 
-    let currentModel = null;
     let explodeItems = [];
+    let isExploded = false;
+    let currentExplode = 0; // animated value 0 -> 1
+    let targetExplode = 0;
 
     function createClip(color = 0xbfc4c9) {
       const group = new THREE.Group();
@@ -142,51 +142,63 @@
       });
     }
 
-    function loadModelFromUrl(url, label = GLB_FILENAME, revokeAfter = false) {
-      statusEl.textContent = `Loading ${label}...`; loader.load( url, (gltf) => { if (currentModel) scene.remove(currentModel); currentModel = gltf.scene; scene.add(currentModel);  addClipsToModel(currentModel); setupExplode(currentModel);  const box = new THREE.Box3().setFromObject(currentModel); controls.target.copy(box.getCenter(new THREE.Vector3())); controls.update();  slider.value = 0; valLabel.textContent = '0 cm'; statusEl.textContent = `Loaded: ${label}`;
-          dropOverlay.classList.add('hidden');
-          if (revokeAfter) URL.revokeObjectURL(url);
-        },
-        undefined,
-        (err) => {
-          console.error('Error loading GLB:', err);
-          statusEl.textContent = `Could not auto-load "${label}". Click "Open .glb" or drag & drop it here.`;
-        }
-      );
+    function toggleExplode() {
+      isExploded = !isExploded;
+      targetExplode = isExploded ? 1 : 0;
+      explodeBtn.textContent = isExploded ? 'Assemble' : 'Explode';
+      explodeBtn.classList.toggle('exploded', isExploded);
     }
 
-    // Automatically load "WALL PANEL.GLB" from the same folder
-    loadModelFromUrl(encodeURIComponent(GLB_FILENAME), GLB_FILENAME);
+    explodeBtn.addEventListener('click', toggleExplode);
 
-    function handleFile(file) {
-      if (!file || !file.name.toLowerCase().endsWith('.glb')) return;
-      const objectUrl = URL.createObjectURL(file);
-      loadModelFromUrl(objectUrl, file.name, true);
+    // Also allow a quick click on the 3D canvas (ignoring camera drags)
+    let pointerDownPos = { x: 0, y: 0 };
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      pointerDownPos = { x: e.clientX, y: e.clientY };
+    });
+    renderer.domElement.addEventListener('pointerup', (e) => {
+      const dx = e.clientX - pointerDownPos.x;
+      const dy = e.clientY - pointerDownPos.y;
+      if (Math.hypot(dx, dy) < 5 && explodeItems.length > 0) {
+        toggleExplode();
+      }
+    });
+
+    async function autoLoadModel() {
+      for (const name of FILE_CANDIDATES) {
+        const url = './' + encodeURIComponent(name);
+        try {
+          const res = await fetch(url, { method: 'HEAD' });
+          if (res.ok) {
+            loader.load(
+              url,
+              (gltf) => {
+                const model = gltf.scene;
+                scene.add(model);
+                addClipsToModel(model);
+                setupExplode(model);
+
+                const box = new THREE.Box3().setFromObject(model);
+                controls.target.copy(box.getCenter(new THREE.Vector3()));
+                controls.update();
+
+                statusEl.textContent = `Loaded: ${name}`;
+                setTimeout(() => statusEl.classList.add('hidden'), 1500);
+              },
+              undefined,
+              (err) => {
+                console.error('GLTF parse error:', err);
+                statusEl.textContent = `Failed to load ${name}`;
+              }
+            );
+            return;
+          }
+        } catch (_) {}
+      }
+      statusEl.textContent = 'Could not find WALL PANEL.GLB in this GitHub folder.';
     }
 
-    fileBtn.addEventListener('click', () => fileInput.click());
-    fileInput.addEventListener('change', (e) => handleFile(e.target.files[0]));
-
-    window.addEventListener('dragover', (e) => {
-      e.preventDefault();
-      dropOverlay.classList.remove('hidden');
-    });
-    window.addEventListener('dragleave', (e) => {
-      if (e.relatedTarget === null) dropOverlay.classList.add('hidden');
-    });
-    window.addEventListener('drop', (e) => {
-      e.preventDefault();
-      dropOverlay.classList.add('hidden');
-      handleFile(e.dataTransfer.files[0]);
-    });
-
-    slider.addEventListener('input', (e) => {
-      const t = parseFloat(e.target.value);
-      valLabel.textContent = `${Math.round(t * EXPLODE_DISTANCE * 100)} cm`;
-      explodeItems.forEach((item) => {
-        item.mesh.position.copy(item.origin).addScaledVector(item.dir, t * item.spread);
-      });
-    });
+    autoLoadModel();
 
     window.addEventListener('resize', () => {
       camera.aspect = window.innerWidth / window.innerHeight;
@@ -196,6 +208,15 @@
 
     function animate() {
       requestAnimationFrame(animate);
+
+      // Smoothly animate explode / assemble on click
+      if (Math.abs(currentExplode - targetExplode) > 0.001) {
+        currentExplode += (targetExplode - currentExplode) * 0.1;
+        explodeItems.forEach((item) => {
+          item.mesh.position.copy(item.origin).addScaledVector(item.dir, currentExplode * item.spread);
+        });
+      }
+
       controls.update();
       renderer.render(scene, camera);
     }
