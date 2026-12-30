@@ -56,6 +56,8 @@
     ];
 
     const EXPLODE_DISTANCE = 10; // reduced 50% from 20
+    const OUTLINE_COLOR = 0x1a1a1a;
+    const OUTLINE_THRESHOLD_ANGLE = 25; // increase (e.g. 35) for fewer lines, decrease (e.g. 15) for more detail
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0xe8e8e8);
@@ -123,6 +125,24 @@
             mat.needsUpdate = true;
           }
         });
+      });
+    }
+
+    function addOutlines(root) {
+      const lineMat = new THREE.LineBasicMaterial({
+        color: OUTLINE_COLOR,
+        transparent: true,
+        opacity: 0.75
+      });
+
+      root.traverse((obj) => {
+        if (!obj.isMesh || !obj.geometry || obj.userData.hasOutline) return;
+        obj.userData.hasOutline = true;
+
+        const edges = new THREE.EdgesGeometry(obj.geometry, OUTLINE_THRESHOLD_ANGLE);
+        const outline = new THREE.LineSegments(edges, lineMat);
+        outline.renderOrder = 1;
+        obj.add(outline);
       });
     }
 
@@ -200,6 +220,7 @@
           const model = gltf.scene;
           scene.add(model);
           applyWoodToPanels(model);
+          addOutlines(model);
           setupExplode(model);
 
           const box = new THREE.Box3().setFromObject(model);
@@ -255,6 +276,3 @@
   </script>
 </body>
 </html>
-```[cite: 12]
-
-If the wood grain doesn't show on a curved panel, it's usually because that mesh lacks UV coordinates (`geometry.attributes.uv`) or its `mat.color` is cloned/shared with a neutral tint—let me know and I can add a quick UV/color fallback.
