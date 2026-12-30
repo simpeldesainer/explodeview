@@ -55,13 +55,13 @@
       'wall panel.glb'
     ];
 
-    const EXPLODE_DISTANCE = 0.08; // 0.08 m = 8 cm (adjust if your model uses a different scale)
+    const EXPLODE_DISTANCE = 80; // 80 mm = 8 cm (adjust between 50 and 100 for mm models)
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0xe8e8e8);
 
-    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.01, 100);
-    camera.position.set(1.2, 0.9, 1.8);
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 1, 50000);
+    camera.position.set(1200, 900, 1800);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setSize(window.innerWidth, window.innerHeight);
@@ -73,7 +73,7 @@
 
     scene.add(new THREE.HemisphereLight(0xffffff, 0xbbbbbb, 1.5));
     const dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
-    dirLight.position.set(3, 5, 4);
+    dirLight.position.set(3000, 5000, 4000);
     scene.add(dirLight);
 
     const loader = new GLTFLoader();
@@ -86,7 +86,6 @@
     let targetExplode = 0;
 
     function collectExplodeTargets(root) {
-      // Prefer direct child groups/parts if multiple exist; otherwise explode individual meshes
       const children = root.children.filter((obj) => obj.visible);
       if (children.length > 1) {
         return children;
@@ -158,6 +157,10 @@
           const center = box.getCenter(new THREE.Vector3());
           const size = box.getSize(new THREE.Vector3());
           const maxDim = Math.max(size.x, size.y, size.z) || 1;
+
+          camera.near = Math.max(0.1, maxDim / 500);
+          camera.far = Math.max(50000, maxDim * 20);
+          camera.updateProjectionMatrix();
 
           controls.target.copy(center);
           camera.position.copy(center).add(new THREE.Vector3(maxDim * 1.2, maxDim * 0.8, maxDim * 1.6));
